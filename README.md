@@ -13,6 +13,13 @@ It always uses latetst version of the plugin.
 > (schema generation). Subcommands such as `helm schema lint` and
 > `helm schema bundle` are not supported.
 
+> [!IMPORTANT] Plugin v3 generates different schemas than v2 for the same values
+> files. For example, it allows `null` for most properties, indents with 2
+> spaces, and uses a shorter default `k8s-schema-url`. Regenerate and commit
+> your schemas when you upgrade, or `fail-on-diff` will fail. See the plugin's
+> [upgrade guide](https://github.com/losisin/helm-values-schema-json/blob/main/docs/upgrading/v2.6-to-v3.0.md)
+> for all changes.
+
 ## Usage
 
 To use this action, add the following step to your workflow:
@@ -29,7 +36,7 @@ jobs:
       with:
         ref: ${{ github.event.pull_request.head.ref }}
       - name: Generate values schema json
-        uses: losisin/helm-values-schema-json-action@v3
+        uses: losisin/helm-values-schema-json-action@v4
         with:
           values: values.yaml
 ```
@@ -39,26 +46,49 @@ jobs:
 
 ## Inputs
 
+The action passes a plugin option only when you set its input. Otherwise the
+plugin uses the value from the chart's `.schema.yaml`, and then its own default.
+The defaults below are the values used when neither is set.
+
 <!-- prettier-ignore -->
 |Name|Description|Default|Required|
 |---|---|---|---|
-|`values`|Single or comma-separated list of yaml files provided as input or in `.schema.yaml`|`''`|false|
+|`directories`|Comma-separated list of chart directories to generate schemas for|`.`|false|
+|`recursive`|Look for chart directories recursively inside `directories`|`false`|false|
+|`recursive-markers`|Comma-separated list of files that a directory must contain to be picked by `recursive`. Set to an empty string to use all nested directories|`Chart.yaml`|false|
+|`hidden`|Include hidden directories (names that start with a dot) when using `recursive`|`false`|false|
+|`exclude`|Comma-separated list of directory names to skip when using `recursive`. Supports wildcards like `tmp-*`|`''`|false|
+|`config`|Config file to use for all charts, relative to the working directory|`.schema.yaml` in each chart directory|false|
+|`values`|Single or comma-separated list of yaml files provided as input or in `.schema.yaml`|`values.yaml`|false|
 |`draft`|Draft version of the schema. Accepted values are 4, 6, 7, 2019 and 2020|`2020`|false|
 |`output`|Output filename with path to store the generated schema|`values.schema.json`|false|
-|`indent`|Indentation spaces (even number)|`4`|false|
+|`indent`|Indentation spaces (even number)|`2`|false|
 |`id`|ID of the schema|`''`|false|
 |`ref`|URI reference of the schema. Relative to CWD when using `bundle`|`''`|false|
 |`title`|Title of the schema|`''`|false|
 |`description`|Description of the schema|`''`|false|
 |`additionalProperties`|Additional properties allowed in the schema (bool)|`''`|false|
 |`noAdditionalProperties`|Additional properties allowed in the schema, including child objects (bool)|`''`|false|
+|`no-default-global`|Disable automatic injection of the `global` property when the schema root does not allow it|`false`|false|
+|`nullable`|Which properties allow `null`. One of `auto` (keys that Helm deletes when set to null), `all` or `none`|`auto`|false|
+|`markdown-description`|How to write `markdownDescription`. One of `keep`, `copy` (from `description`), `only` (copy and remove `description`) or `drop`|`keep`|false|
+|`useHelmDocs`|Read description from helm-docs comments|`false`|false|
+|`bundle`|Bundle referenced (`$ref`) subschemas into a single file inside `$defs`|`false`|false|
+|`bundle-root`|Root directory to allow local referenced files to be loaded from|`.`|false|
+|`bundle-without-id`|Bundle without using `$id` to reference bundled schemas|`false`|false|
+|`bundle-strip-schema`|When to remove `$schema` from bundled subschemas. One of `auto` (when redundant or invalid), `keep` or `drop`|`auto`|false|
+|`bundle-cache-min`|Minimum cache duration for downloaded schemas, such as `24h` or `30m`|`''`|false|
+|`k8s-schema-version`|Version used in the `k8s-schema-url` template for the `$ref: $k8s/...` alias|`v1.33.1` for a single chart, none for multiple charts|false|
+|`k8s-schema-url`|URL template used in the `$ref: $k8s/...` alias|`https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/{{ .K8sSchemaVersion }}/`|false|
+|`color`|Color the log output. One of `auto`, `always` or `never`|`auto`|false|
+|`quiet`|Only log errors|`false`|false|
+|`verbose`|Log everything, including debug messages|`false`|false|
 |`git-push`|If true it will commit and push the changes (ignored if `fail-on-diff` is set)|`false`|false|
 |`git-push-user-name`|If empty the name of the GitHub Actions bot will be used|`github-actions[bot]`|false|
 |`git-push-user-email`|If empty the no-reply email of the GitHub Actions bot will be used|`github-actions[bot]@users.noreply.github.com`|false|
 |`git-commit-message`|Commit message|`update values.schema.json`|false|
 |`fail-on-diff`|Fail the job if there is any diff found between the generated output and existing file|`false`|false|
 |`working-directory`|Working directory where the schema command should run. Useful when using configuration file `.schema.yaml`.|`'.'`|false|
-|`useHelmDocs`|Read description from helm-docs comments|`false`|false|
 
 ## Outputs
 
@@ -86,7 +116,7 @@ jobs:
       with:
         ref: ${{ github.event.pull_request.head.ref }}
       - name: Generate values schema json
-        uses: losisin/helm-values-schema-json-action@v3
+        uses: losisin/helm-values-schema-json-action@v4
         with:
           values: values.yaml
           fail-on-diff: true
@@ -111,7 +141,7 @@ jobs:
       with:
         ref: ${{ github.event.pull_request.head.ref }}
       - name: Generate values schema json
-        uses: losisin/helm-values-schema-json-action@v3
+        uses: losisin/helm-values-schema-json-action@v4
         with:
           values: values.yaml
           git-push: true
@@ -132,7 +162,7 @@ jobs:
       with:
         ref: ${{ github.event.pull_request.head.ref }}
       - name: Generate values schema json
-        uses: losisin/helm-values-schema-json-action@v3
+        uses: losisin/helm-values-schema-json-action@v4
         with:
           values: values.yaml
           git-push: true
@@ -158,7 +188,7 @@ jobs:
       with:
         ref: ${{ github.event.pull_request.head.ref }}
       - name: Generate values schema json
-        uses: losisin/helm-values-schema-json-action@v3
+        uses: losisin/helm-values-schema-json-action@v4
         with:
           values: values.yaml,${GITHUB_WORKSPACE}/values2.yaml
           output: my.output.json
@@ -180,7 +210,7 @@ jobs:
       with:
         ref: ${{ github.event.pull_request.head.ref }}
       - name: Generate values schema json
-        uses: losisin/helm-values-schema-json-action@v3
+        uses: losisin/helm-values-schema-json-action@v4
         with:
           values: values.yaml
           output: ${GITHUB_WORKSPACE}/my.output.json
@@ -201,9 +231,44 @@ jobs:
       with:
         ref: ${{ github.event.pull_request.head.ref }}
       - name: Generate values schema json
-        uses: losisin/helm-values-schema-json-action@v3
+        uses: losisin/helm-values-schema-json-action@v4
         with:
           working-directory: path/to/helm/chart
+```
+
+### Generate json schemas for multiple charts
+
+Set `recursive` to generate a schema for every directory that contains a
+`Chart.yaml`. Each chart uses its own `.schema.yaml`, if it has one. Paths such
+as `values` and `output` are relative to each chart directory.
+
+```yaml
+name: Generate values schema json
+on:
+  - pull_request
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.pull_request.head.ref }}
+      - name: Generate values schema json
+        uses: losisin/helm-values-schema-json-action@v4
+        with:
+          directories: charts
+          recursive: true
+          exclude: node_modules,tmp-*
+          git-push: true
+```
+
+> [!NOTE] An input such as `output` or `indent` overrides the `.schema.yaml` of
+> every chart.
+
+To run in specific charts only, list them without `recursive`:
+
+```yaml
+directories: charts/first,charts/second
 ```
 
 ## Issues, Features, Feedback

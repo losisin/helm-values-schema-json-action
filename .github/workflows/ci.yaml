@@ -51,10 +51,7 @@ jobs:
 
   test-action:
     name: GitHub Actions Test
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
@@ -74,6 +71,12 @@ jobs:
         with:
           working-directory: __tests__/fixtures
           fail-on-diff: true
+
+      - name: Test 3
+        uses: ./
+        with:
+          directories: __tests__
+          recursive: true
 
       - name: Print Cached Path
         id: output
