@@ -4,6 +4,40 @@ description:
   A GitHub action for generating json schema from multiple values files for
   Helm3 charts
 inputs:
+  directories:
+    description:
+      Comma-separated list of chart directories to generate schemas for. Paths
+      such as `values`, `output` and `bundle-root` are relative to each chart
+      directory
+    required: false
+  recursive:
+    description:
+      Look for chart directories recursively inside `directories`, or inside the
+      working directory when `directories` is not set
+    required: false
+    default: false
+  recursive-markers:
+    description:
+      Comma-separated list of files that a directory must contain to be picked
+      by `recursive`. Set to an empty string to use all nested directories
+    required: false
+    default: 'Chart.yaml'
+  hidden:
+    description:
+      Include hidden directories (names that start with a dot) when using
+      `recursive`
+    required: false
+    default: false
+  exclude:
+    description:
+      Comma-separated list of directory names to skip when using `recursive`.
+      Supports wildcards like `tmp-*`
+    required: false
+  config:
+    description:
+      Config file to use for all charts, relative to the working directory. When
+      not set, each chart uses its own `.schema.yaml`
+    required: false
   values:
     description:
       Input value file. Can be single or comma-separated list of yaml files
@@ -37,6 +71,21 @@ inputs:
   noAdditionalProperties:
     description:
       Additional properties allowed in the schema, including child objects
+    required: false
+  no-default-global:
+    description:
+      Disable automatic injection of the `global` property when the schema root
+      does not allow it
+    required: false
+  nullable:
+    description:
+      Which properties allow `null`. One of `auto` (keys that Helm deletes when
+      set to null), `all` or `none`
+    required: false
+  markdown-description:
+    description:
+      How to write `markdownDescription`. One of `keep`, `copy` (from
+      `description`), `only` (copy and remove `description`) or `drop`
     required: false
   useHelmDocs:
     description: Read description from helm-docs comments
@@ -83,12 +132,30 @@ inputs:
   bundle-without-id:
     description: Bundle without using `$id` to reference bundled schemas
     required: false
+  bundle-strip-schema:
+    description:
+      When to remove `$schema` from bundled subschemas. One of `auto` (when
+      redundant or invalid), `keep` or `drop`
+    required: false
+  bundle-cache-min:
+    description:
+      Minimum cache duration for downloaded schemas, such as `24h` or `30m`
+    required: false
   k8s-schema-version:
     description:
-      'Version used in the `--k8sSchemaURL` template for `$ref: $k8s/...` alias'
+      'Version used in the `k8s-schema-url` template for `$ref: $k8s/...` alias'
     required: false
   k8s-schema-url:
     description: 'URL template used in `$ref: $k8s/...` alias'
+    required: false
+  color:
+    description: Color the log output. One of `auto`, `always` or `never`
+    required: false
+  quiet:
+    description: Only log errors
+    required: false
+  verbose:
+    description: Log everything, including debug messages
     required: false
 outputs:
   plugin-path:
