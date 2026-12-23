@@ -203,7 +203,13 @@ export async function run(): Promise<void> {
 
     // Git reports paths relative to the repository root, but resolves the paths
     // it is given relative to the current directory.
-    const git = simpleGit()
+    // simple-git hides variables that change how git runs unless they are listed.
+    // Keep the ones that the workflow has set, such as GIT_SSH_COMMAND.
+    const git = simpleGit({
+      allowEnvironment: Object.keys(process.env).filter((name) =>
+        /^(GIT|SSH)_/.test(name)
+      )
+    })
     const prefix = await git.revparse(['--show-prefix'])
     const statusSummary = await git.status()
     const changed = statusSummary.files

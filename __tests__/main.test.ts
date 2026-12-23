@@ -613,6 +613,24 @@ describe('run function', () => {
     )
   })
 
+  it('should let git use the GIT_* and SSH_* variables of the workflow', async () => {
+    const originalEnv = process.env
+    process.env = {
+      PATH: '/usr/bin',
+      GIT_SSH_COMMAND: 'ssh -i key',
+      SSH_ASKPASS: '/askpass'
+    }
+    installMod.installPlugin.mockResolvedValue('/mocked/path')
+    mockGit([])
+
+    await run()
+
+    process.env = originalEnv
+    expect(simpleGitModule.simpleGit).toHaveBeenCalledWith({
+      allowEnvironment: ['GIT_SSH_COMMAND', 'SSH_ASKPASS']
+    })
+  })
+
   it('should not add cached path to PATH when already present', async () => {
     const originalPath = process.env.PATH
     const cachedPath = '/mocked/path/schema'
