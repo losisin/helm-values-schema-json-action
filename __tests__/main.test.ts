@@ -17,6 +17,8 @@ import type { SpiedFunction } from 'jest-mock'
 import type { Dirent } from 'fs'
 import * as path from 'path'
 import type { FileStatusResult, SimpleGit, StatusResult } from 'simple-git'
+import * as actionsCache from '../__fixtures__/actions-cache.js'
+import * as cacheMod from '../__fixtures__/cache.js'
 import * as core from '../__fixtures__/core.js'
 import * as exec from '../__fixtures__/exec.js'
 import * as fsp from '../__fixtures__/fs-promises.js'
@@ -27,6 +29,8 @@ jest.unstable_mockModule('@actions/core', () => core)
 jest.unstable_mockModule('@actions/exec', () => exec)
 jest.unstable_mockModule('simple-git', () => simpleGitModule)
 jest.unstable_mockModule('../src/install.js', () => installMod)
+jest.unstable_mockModule('../src/cache.js', () => cacheMod)
+jest.unstable_mockModule('@actions/cache', () => actionsCache)
 jest.unstable_mockModule('fs/promises', () => fsp)
 
 function mockFileStatus(path: string): FileStatusResult {
@@ -75,11 +79,11 @@ function mockInputs(inputs: { [key: string]: string }): void {
 /** Mocks the file tree. Keys are file paths, values are file contents. */
 function mockFiles(files: { [path: string]: string }): void {
   const paths = Object.keys(files).map((file) => path.normalize(file))
-  fsp.readFile.mockImplementation((async (file: string) => {
+  fsp.readFile.mockImplementation(async (file: string) => {
     const content = files[file.split(path.sep).join('/')]
     if (content === undefined) throw new Error(`ENOENT: ${file}`)
     return content
-  }) as unknown as typeof fsp.readFile)
+  })
   fsp.readdir.mockImplementation(async (dir: string) => {
     const base = path.normalize(dir) === '.' ? '' : path.normalize(dir + '/')
     const entries = new Map<string, boolean>()
@@ -629,6 +633,43 @@ describe('run function', () => {
     expect(simpleGitModule.simpleGit).toHaveBeenCalledWith({
       allowEnvironment: ['GIT_SSH_COMMAND', 'SSH_ASKPASS']
     })
+  })
+
+  it('should cache the downloads of the plugin', async () => {
+    installMod.installPlugin.mockResolvedValue('/mocked/path')
+    actionsCache.isFeatureAvailable.mockReturnValue(true)
+    const calls: string[] = []
+    cacheMod.restoreDownloads.mockImplementation(async () => {
+      calls.push('restore')
+      return 'key'
+    })
+    exec.exec.mockImplementation(async () => calls.push('exec'))
+    cacheMod.saveDownloads.mockImplementation(async () => {
+      calls.push('save')
+    })
+    mockGit([])
+
+    await run()
+
+    expect(calls).toEqual(['restore', 'exec', 'save'])
+    expect(cacheMod.restoreDownloads).toHaveBeenCalledWith('v3.0.0')
+    expect(cacheMod.saveDownloads).toHaveBeenCalledWith('v3.0.0', 'key')
+  })
+
+  it.each([
+    ['the cache input is false', 'false', true],
+    ['the cache service is unavailable', 'true', false]
+  ])('should not cache when %s', async (_, input, available) => {
+    installMod.installPlugin.mockResolvedValue('/mocked/path')
+    actionsCache.isFeatureAvailable.mockReturnValue(available)
+    mockInputs({ cache: input })
+    mockGit([])
+
+    await run()
+
+    expect(exec.exec).toHaveBeenCalledTimes(1)
+    expect(cacheMod.restoreDownloads).not.toHaveBeenCalled()
+    expect(cacheMod.saveDownloads).not.toHaveBeenCalled()
   })
 
   it('should not add cached path to PATH when already present', async () => {

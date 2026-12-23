@@ -78,6 +78,7 @@ The defaults below are the values used when neither is set.
 |`bundle-without-id`|Bundle without using `$id` to reference bundled schemas|`false`|false|
 |`bundle-strip-schema`|When to remove `$schema` from bundled subschemas. One of `auto` (when redundant or invalid), `keep` or `drop`|`auto`|false|
 |`bundle-cache-min`|Minimum cache duration for downloaded schemas, such as `24h` or `30m`|`''`|false|
+|`cache`|Keep the schemas that the plugin downloads when bundling in the GitHub Actions cache, and reuse them in later workflow runs|`true`|false|
 |`k8s-schema-version`|Version used in the `k8s-schema-url` template for the `$ref: $k8s/...` alias|`v1.33.1` for a single chart, none for multiple charts|false|
 |`k8s-schema-url`|URL template used in the `$ref: $k8s/...` alias|`https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/{{ .K8sSchemaVersion }}/`|false|
 |`color`|Color the log output. One of `auto`, `always` or `never`|`auto`|false|
@@ -270,6 +271,35 @@ To run in specific charts only, list them without `recursive`:
 ```yaml
 directories: charts/first,charts/second
 ```
+
+### Cache downloaded schemas
+
+When `bundle` is on, the plugin downloads every remote `$ref`. The action keeps
+these downloads in the GitHub Actions cache. The plugin still asks the server if
+a schema has changed once its lifetime has passed, which is 5 minutes for
+schemas on GitHub. Set `bundle-cache-min` to skip that check for longer:
+
+```yaml
+name: Generate values schema json
+on:
+  - pull_request
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.pull_request.head.ref }}
+      - name: Generate values schema json
+        uses: losisin/helm-values-schema-json-action@v4
+        with:
+          bundle: true
+          bundle-cache-min: 24h
+```
+
+> [!NOTE] A pull request can only use caches from its own runs, its base branch
+> and the default branch. To share the cache between pull requests, also run the
+> action on `push` to your main branch. Set `cache: false` to turn caching off.
 
 ## Issues, Features, Feedback
 

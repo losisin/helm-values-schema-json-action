@@ -78,6 +78,15 @@ jobs:
           directories: __tests__
           recursive: true
 
+      - name: Test 4
+        uses: ./
+        with:
+          values: __tests__/fixtures/values.yaml
+          output: __tests__/fixtures/values.schema.json
+          ref: https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/v1.33.1/resourcerequirements.json
+          bundle: true
+          verbose: true
+
       - name: Print Cached Path
         id: output
         run: echo "${{ steps.test-action.outputs.plugin-path }}"
