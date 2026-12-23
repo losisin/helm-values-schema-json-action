@@ -14,6 +14,8 @@ import {
   jest
 } from '@jest/globals'
 import type { SpiedFunction } from 'jest-mock'
+import type { Dirent } from 'fs'
+import * as path from 'path'
 import type { FileStatusResult, SimpleGit, StatusResult } from 'simple-git'
 import * as core from '../__fixtures__/core.js'
 import * as exec from '../__fixtures__/exec.js'
@@ -50,13 +52,56 @@ function mockStatusResult(files: FileStatusResult[]): StatusResult {
   }
 }
 
-const { run, getTargetValues } = await import('../src/main.js')
+function mockGit(files: string[], prefix = ''): jest.Mocked<SimpleGit> {
+  const gitMock = {
+    revparse: jest.fn<() => Promise<string>>().mockResolvedValue(prefix),
+    status: jest
+      .fn<() => Promise<StatusResult>>()
+      .mockResolvedValue(mockStatusResult(files.map(mockFileStatus))),
+    diff: jest.fn<() => Promise<string>>().mockResolvedValue('- old \n+ new '),
+    addConfig: jest.fn<() => Promise<string>>().mockResolvedValue(''),
+    add: jest.fn<() => Promise<string>>().mockResolvedValue(''),
+    commit: jest.fn<() => Promise<string>>().mockResolvedValue(''),
+    push: jest.fn<() => Promise<string>>().mockResolvedValue('')
+  } as unknown as jest.Mocked<SimpleGit>
+  simpleGitModule.simpleGit.mockReturnValue(gitMock)
+  return gitMock
+}
+
+function mockInputs(inputs: { [key: string]: string }): void {
+  core.getInput.mockImplementation((name: string) => inputs[name] || '')
+}
+
+/** Mocks the file tree. Keys are file paths, values are file contents. */
+function mockFiles(files: { [path: string]: string }): void {
+  const paths = Object.keys(files).map((file) => path.normalize(file))
+  fsp.readFile.mockImplementation((async (file: string) => {
+    const content = files[file.split(path.sep).join('/')]
+    if (content === undefined) throw new Error(`ENOENT: ${file}`)
+    return content
+  }) as unknown as typeof fsp.readFile)
+  fsp.readdir.mockImplementation(async (dir: string) => {
+    const base = path.normalize(dir) === '.' ? '' : path.normalize(dir + '/')
+    const entries = new Map<string, boolean>()
+    for (const file of paths.filter((file) => file.startsWith(base))) {
+      const [name, ...rest] = file.slice(base.length).split(path.sep)
+      entries.set(name, rest.length > 0)
+    }
+    return [...entries].map(
+      ([name, isDirectory]) =>
+        ({ name, isDirectory: () => isDirectory }) as Dirent
+    )
+  })
+}
+
+const { run } = await import('../src/main.js')
 
 describe('run function', () => {
   let mockChdir: SpiedFunction<typeof process.chdir>
 
   beforeEach(() => {
     exec.exec.mockResolvedValue(0)
+    core.getInput.mockReturnValue('')
     mockChdir = jest.spyOn(process, 'chdir').mockImplementation(() => {})
   })
 
@@ -76,15 +121,10 @@ describe('run function', () => {
     }
 
     core.getInput.mockImplementation((inputName: string) => {
-      return inputMap[inputName]
+      return inputMap[inputName] || ''
     })
 
-    const gitMock = {
-      status: jest
-        .fn<() => Promise<StatusResult>>()
-        .mockResolvedValue(mockStatusResult([]))
-    } as unknown as jest.Mocked<SimpleGit>
-    simpleGitModule.simpleGit.mockReturnValue(gitMock)
+    const gitMock = mockGit([])
 
     await run()
 
@@ -100,8 +140,8 @@ describe('run function', () => {
     expect(core.info).toHaveBeenCalledWith(
       'Setting working directory to: test/path'
     )
-    expect(core.info).toHaveBeenCalledWith(
-      'No .schema.yaml found or unable to parse it'
+    expect(core.info).toHaveBeenLastCalledWith(
+      'All generated schemas are up to date.'
     )
     expect(mockChdir).toHaveBeenCalledWith('test/path')
   })
@@ -117,24 +157,15 @@ describe('run function', () => {
     }
 
     core.getInput.mockImplementation((inputName: string) => {
-      return inputMap[inputName]
+      return inputMap[inputName] || ''
     })
 
-    const gitMock = {
-      status: jest
-        .fn<() => Promise<StatusResult>>()
-        .mockResolvedValue(mockStatusResult([mockFileStatus('output')])),
-      diff: jest
-        .fn<(args?: string | string[]) => Promise<string>>()
-        .mockResolvedValue('- old \n+ new ')
-    } as unknown as jest.Mocked<SimpleGit>
-
-    simpleGitModule.simpleGit.mockReturnValue(gitMock)
+    mockGit(['output'])
 
     await run()
 
     expect(core.info).toHaveBeenNthCalledWith(
-      3,
+      2,
       "Diff for 'output':\n- old \n+ new "
     )
     expect(core.setFailed).toHaveBeenCalledWith("'output' has changed")
@@ -151,19 +182,11 @@ describe('run function', () => {
     }
 
     core.getInput.mockImplementation((inputName: string) => {
-      return inputMap[inputName]
+      return inputMap[inputName] || ''
     })
 
-    const gitMock = {
-      status: jest
-        .fn<() => Promise<StatusResult>>()
-        .mockResolvedValue(mockStatusResult([mockFileStatus('output')])),
-      diff: jest
-        .fn<(args?: string | string[]) => Promise<string>>()
-        .mockRejectedValue(new Error('diff failed'))
-    } as unknown as jest.Mocked<SimpleGit>
-
-    simpleGitModule.simpleGit.mockReturnValue(gitMock)
+    const gitMock = mockGit(['output'])
+    gitMock.diff.mockRejectedValue(new Error('diff failed'))
 
     await run()
 
@@ -197,30 +220,14 @@ describe('run function', () => {
     }
 
     core.getInput.mockImplementation((inputName: string) => {
-      return inputMap[inputName]
+      return inputMap[inputName] || ''
     })
 
-    const gitMock = {
-      status: jest
-        .fn<() => Promise<StatusResult>>()
-        .mockResolvedValue(mockStatusResult([mockFileStatus('output')])),
-      addConfig: jest
-        .fn<(key: string, value: string) => Promise<string>>()
-        .mockResolvedValue(''),
-      add: jest
-        .fn<(files: string | string[]) => Promise<string>>()
-        .mockResolvedValue(''),
-      commit: jest
-        .fn<(message: string) => Promise<string>>()
-        .mockResolvedValue(''),
-      push: jest.fn<() => Promise<string>>().mockResolvedValue('')
-    } as unknown as jest.Mocked<SimpleGit>
-
-    simpleGitModule.simpleGit.mockReturnValue(gitMock)
+    const gitMock = mockGit(['output'])
 
     await run()
 
-    expect(installMod.installPlugin).toHaveBeenCalledWith('v2.6.1')
+    expect(installMod.installPlugin).toHaveBeenCalledWith('v3.0.0')
     expect(core.getInput).toHaveBeenCalledWith('values')
     expect(core.getInput).toHaveBeenCalledWith('draft')
     expect(core.getInput).toHaveBeenCalledWith('output')
@@ -279,16 +286,10 @@ describe('run function', () => {
     }
 
     core.getInput.mockImplementation((inputName: string) => {
-      return inputMap[inputName]
+      return inputMap[inputName] || ''
     })
 
-    const gitMock = {
-      status: jest
-        .fn<() => Promise<StatusResult>>()
-        .mockResolvedValue(mockStatusResult([mockFileStatus('output')]))
-    } as unknown as jest.Mocked<SimpleGit>
-
-    simpleGitModule.simpleGit.mockReturnValue(gitMock)
+    mockGit(['output'])
 
     await run()
 
@@ -311,63 +312,304 @@ describe('run function', () => {
     expect(fsp.readFile).toHaveBeenCalledWith('.schema.yaml', 'utf8')
   })
 
-  it('should prefer .schema.yaml over hardcoded defaults for k8s schema options', async () => {
-    fsp.readFile.mockResolvedValue(
-      [
-        'k8sSchemaVersion: v1.35.0',
-        'k8sSchemaURL: https://example.com/{{ .K8sSchemaVersion }}/',
-        'bundle: true',
-        'bundleRoot: charts',
-        'bundleWithoutID: true'
-      ].join('\n')
-    )
+  it('should only pass flags for inputs that are set', async () => {
+    mockFiles({})
     installMod.installPlugin.mockResolvedValue('/mocked/path')
-    core.getInput.mockImplementation(() => '')
-
-    const gitMock = {
-      status: jest
-        .fn<() => Promise<StatusResult>>()
-        .mockResolvedValue(mockStatusResult([]))
-    } as unknown as jest.Mocked<SimpleGit>
-    simpleGitModule.simpleGit.mockReturnValue(gitMock)
+    mockInputs({})
+    mockGit([])
 
     await run()
 
-    expect(exec.exec).toHaveBeenCalledWith(
-      'schema',
-      expect.arrayContaining([
-        '--k8s-schema-version=v1.35.0',
-        '--k8s-schema-url=https://example.com/{{ .K8sSchemaVersion }}/',
-        '--bundle=true',
-        '--bundle-root=charts',
-        '--bundle-without-id=true'
-      ])
+    expect(exec.exec).toHaveBeenCalledWith('schema', [
+      '--k8s-schema-version=v1.33.1',
+      '.'
+    ])
+    expect(core.setFailed).not.toHaveBeenCalled()
+  })
+
+  it('should pass every plugin flag', async () => {
+    mockFiles({})
+    installMod.installPlugin.mockResolvedValue('/mocked/path')
+    mockInputs({
+      config: 'shared.yaml',
+      values: 'a.yaml,b.yaml',
+      output: 'out.json',
+      draft: '7',
+      indent: '4',
+      id: 'https://example.com/schema',
+      ref: 'root.json',
+      title: 'My title',
+      description: 'My description',
+      additionalProperties: 'true',
+      noAdditionalProperties: 'false',
+      'no-default-global': 'true',
+      bundle: 'true',
+      'bundle-root': '..',
+      'bundle-without-id': 'true',
+      'bundle-strip-schema': 'keep',
+      'bundle-cache-min': '24h',
+      'k8s-schema-version': 'v1.34.0',
+      'k8s-schema-url': 'https://example.com/{{ .K8sSchemaVersion }}/',
+      useHelmDocs: 'true',
+      'markdown-description': 'copy',
+      nullable: 'none',
+      color: 'never',
+      quiet: 'false',
+      verbose: 'true'
+    })
+    mockGit([])
+
+    await run()
+
+    expect(exec.exec).toHaveBeenCalledWith('schema', [
+      '--config=shared.yaml',
+      '--values=a.yaml,b.yaml',
+      '--output=out.json',
+      '--draft=7',
+      '--indent=4',
+      '--schema-root.id=https://example.com/schema',
+      '--schema-root.ref=root.json',
+      '--schema-root.title=My title',
+      '--schema-root.description=My description',
+      '--schema-root.additional-properties=true',
+      '--no-additional-properties=false',
+      '--no-default-global=true',
+      '--bundle=true',
+      '--bundle-root=..',
+      '--bundle-without-id=true',
+      '--bundle-strip-schema=keep',
+      '--bundle-cache-min=24h',
+      '--k8s-schema-version=v1.34.0',
+      '--k8s-schema-url=https://example.com/{{ .K8sSchemaVersion }}/',
+      '--use-helm-docs=true',
+      '--markdown-description=copy',
+      '--nullable=none',
+      '--color=never',
+      '--quiet=false',
+      '--verbose=true',
+      '.'
+    ])
+  })
+
+  it('should leave the values from .schema.yaml to the plugin', async () => {
+    mockFiles({
+      '.schema.yaml': [
+        'output: custom.json',
+        'indent: 4',
+        'bundle: true',
+        'k8sSchemaVersion: v1.35.0'
+      ].join('\n')
+    })
+    installMod.installPlugin.mockResolvedValue('/mocked/path')
+    mockInputs({})
+    mockGit(['custom.json', 'values.schema.json'])
+
+    await run()
+
+    expect(exec.exec).toHaveBeenCalledWith('schema', ['.'])
+    expect(core.info).toHaveBeenLastCalledWith(
+      "'custom.json' has changed, but no action was requested."
     )
   })
 
-  it('should prefer action inputs over .schema.yaml for k8s schema options', async () => {
-    fsp.readFile.mockResolvedValue(
-      ['k8sSchemaVersion: v1.35.0', 'bundle: true'].join('\n')
-    )
+  it('should handle an empty .schema.yaml', async () => {
+    mockFiles({ '.schema.yaml': '' })
     installMod.installPlugin.mockResolvedValue('/mocked/path')
-    const inputMap: { [key: string]: string } = {
-      'k8s-schema-version': 'v1.34.0',
-      bundle: 'false'
-    }
-    core.getInput.mockImplementation((name: string) => inputMap[name] || '')
-
-    const gitMock = {
-      status: jest
-        .fn<() => Promise<StatusResult>>()
-        .mockResolvedValue(mockStatusResult([]))
-    } as unknown as jest.Mocked<SimpleGit>
-    simpleGitModule.simpleGit.mockReturnValue(gitMock)
+    mockInputs({})
+    mockGit(['values.schema.json'])
 
     await run()
 
-    expect(exec.exec).toHaveBeenCalledWith(
-      'schema',
-      expect.arrayContaining(['--k8s-schema-version=v1.34.0', '--bundle=false'])
+    expect(core.setFailed).not.toHaveBeenCalled()
+    expect(core.info).toHaveBeenLastCalledWith(
+      "'values.schema.json' has changed, but no action was requested."
+    )
+  })
+
+  it('should read the output from the config input', async () => {
+    mockFiles({
+      '.schema.yaml': 'output: wrong.json',
+      'shared.yaml': 'output: right.json'
+    })
+    installMod.installPlugin.mockResolvedValue('/mocked/path')
+    mockInputs({ config: 'shared.yaml' })
+    mockGit(['wrong.json', 'right.json'])
+
+    await run()
+
+    expect(core.info).toHaveBeenLastCalledWith(
+      "'right.json' has changed, but no action was requested."
+    )
+  })
+
+  it('should only match the exact output path', async () => {
+    mockFiles({})
+    installMod.installPlugin.mockResolvedValue('/mocked/path')
+    mockInputs({ output: './values.schema.json', 'fail-on-diff': 'true' })
+    // The current directory is "charts/a" inside the repository
+    mockGit(
+      [
+        'values.schema.json',
+        'charts/a/old-values.schema.json',
+        'charts/b/values.schema.json'
+      ],
+      'charts/a/'
+    )
+
+    await run()
+
+    expect(core.setFailed).not.toHaveBeenCalled()
+
+    const gitMock = mockGit(['charts/a/values.schema.json'], 'charts/a/')
+
+    await run()
+
+    expect(gitMock.diff).toHaveBeenCalledWith(['--', 'values.schema.json'])
+    expect(core.setFailed).toHaveBeenCalledWith(
+      "'values.schema.json' has changed"
+    )
+  })
+
+  it('should run in multiple directories', async () => {
+    mockFiles({ 'charts/b/.schema.yaml': 'output: custom.json' })
+    installMod.installPlugin.mockResolvedValue('/mocked/path')
+    mockInputs({
+      directories: 'charts/a, charts/b',
+      'fail-on-diff': 'true',
+      // Only used together with recursive
+      'recursive-markers': 'Chart.yaml',
+      hidden: 'true',
+      exclude: 'tmp'
+    })
+    const gitMock = mockGit([
+      'charts/a/values.schema.json',
+      'charts/b/custom.json',
+      'charts/b/values.schema.json',
+      'charts/c/values.schema.json'
+    ])
+
+    await run()
+
+    expect(exec.exec).toHaveBeenCalledWith('schema', ['charts/a', 'charts/b'])
+    expect(gitMock.diff).toHaveBeenCalledWith([
+      '--',
+      'charts/a/values.schema.json',
+      'charts/b/custom.json'
+    ])
+    expect(core.setFailed).toHaveBeenCalledWith(
+      "'charts/a/values.schema.json', 'charts/b/custom.json' have changed"
+    )
+  })
+
+  it('should push the schemas of all charts found recursively', async () => {
+    mockFiles({
+      'charts/a/Chart.yaml': '',
+      'charts/b/Chart.yaml': '',
+      'charts/b/.schema.yaml': 'output: ../../schemas/b.json',
+      'charts/b/charts/sub/Chart.yaml': '',
+      'charts/.hidden/Chart.yaml': '',
+      'charts/tmp-1/Chart.yaml': '',
+      'charts/docs/README.md': ''
+    })
+    installMod.installPlugin.mockResolvedValue('/mocked/path')
+    mockInputs({
+      directories: 'charts',
+      recursive: 'true',
+      'recursive-markers': 'Chart.yaml',
+      exclude: 'node_modules,tmp-*',
+      'git-push': 'true'
+    })
+    const gitMock = mockGit([
+      'charts/a/values.schema.json',
+      'charts/b/charts/sub/values.schema.json',
+      'charts/.hidden/values.schema.json',
+      'charts/tmp-1/values.schema.json',
+      'charts/docs/values.schema.json',
+      'schemas/b.json',
+      'README.md'
+    ])
+
+    await run()
+
+    expect(exec.exec).toHaveBeenCalledWith('schema', [
+      '--recursive',
+      '--recursive-markers=Chart.yaml',
+      '--exclude=node_modules,tmp-*',
+      'charts'
+    ])
+    expect(gitMock.add).toHaveBeenCalledWith([
+      'charts/a/values.schema.json',
+      'charts/b/charts/sub/values.schema.json',
+      'schemas/b.json'
+    ])
+    expect(gitMock.push).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['tmp-*', ['tmp-1', 'tmp-', 'tmp-a']],
+    ['*tmp', ['.tmp']],
+    ['tmp-?', ['tmp-1', 'tmp-a']],
+    ['tmp-[0-9]', ['tmp-1']],
+    ['tmp-[^0-9]', ['tmp-a']],
+    ['{a,b}', []],
+    ['a.b', ['a.b']],
+    ['a\\*', ['a*']]
+  ] as [string, string[]][])(
+    'should exclude like the plugin does: %s',
+    async (exclude, excluded) => {
+      const names = [
+        'tmp-1',
+        'tmp-',
+        'tmp-a',
+        'Tmp-1',
+        '.tmp',
+        'a',
+        'a.b',
+        'a*'
+      ]
+      const expected = names.filter((name) => !excluded.includes(name))
+      mockFiles(
+        Object.fromEntries(names.map((name) => [`${name}/Chart.yaml`, '']))
+      )
+      installMod.installPlugin.mockResolvedValue('/mocked/path')
+      mockInputs({
+        recursive: 'true',
+        'recursive-markers': 'Chart.yaml',
+        hidden: 'true',
+        exclude,
+        'git-push': 'true'
+      })
+      const gitMock = mockGit(names.map((name) => `${name}/values.schema.json`))
+
+      await run()
+
+      expect(gitMock.add).toHaveBeenCalledWith(
+        expected.map((name) => `${name}/values.schema.json`)
+      )
+    }
+  )
+
+  it('should include hidden and unmarked directories when asked to', async () => {
+    mockFiles({
+      '.git/config': '',
+      '.hidden/values.yaml': '',
+      'docs/values.yaml': ''
+    })
+    installMod.installPlugin.mockResolvedValue('/mocked/path')
+    mockInputs({ recursive: 'true', 'recursive-markers': '', hidden: 'true' })
+    mockGit(['.hidden/values.schema.json', 'docs/values.schema.json'])
+
+    await run()
+
+    expect(exec.exec).toHaveBeenCalledWith('schema', [
+      '--recursive',
+      '--recursive-markers=',
+      '--hidden',
+      '.'
+    ])
+    expect(fsp.readdir).not.toHaveBeenCalledWith('.git', expect.anything())
+    expect(core.info).toHaveBeenLastCalledWith(
+      "'.hidden/values.schema.json', 'docs/values.schema.json' have changed, but no action was requested."
     )
   })
 
@@ -394,21 +636,5 @@ describe('run function', () => {
     await run()
 
     expect(core.setFailed).not.toHaveBeenCalled()
-  })
-})
-
-describe('getTargetValues', () => {
-  it('should handle case when no values provided', () => {
-    const result = getTargetValues({})
-
-    expect(result).toEqual('values.yaml')
-  })
-
-  it('should prioritize config values', () => {
-    const result = getTargetValues({
-      values: ['other.yaml']
-    })
-
-    expect(result).toEqual('other.yaml')
   })
 })

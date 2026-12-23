@@ -75,6 +75,12 @@ jobs:
           working-directory: __tests__/fixtures
           fail-on-diff: true
 
+      - name: Test 3
+        uses: ./
+        with:
+          directories: __tests__
+          recursive: true
+
       - name: Print Cached Path
         id: output
         run: echo "${{ steps.test-action.outputs.plugin-path }}"

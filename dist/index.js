@@ -33374,7 +33374,7 @@ function _getGlobal(key, defaultValue) {
 
 const pluginName = 'schema';
 const pluginRepository = 'helm-values-schema-json';
-const version$1 = 'v2.6.1';
+const version$1 = 'v3.0.0';
 function getPlugin(pluginVersion) {
     const osArch = os.arch();
     const osType = os.type();
@@ -46639,11 +46639,106 @@ function parse(src, reviver, options) {
     return doc.toJS(Object.assign({ reviver: _reviver }, options));
 }
 
-const version = 'v2.6.1';
-function getTargetValues(configFile) {
-    return (getInput('values') ||
-        (configFile.values || []).join(',') ||
-        'values.yaml');
+const version = 'v3.0.0';
+const defaultK8sSchemaVersion = 'v1.33.1';
+/**
+ * Plugin flags and the action input that sets each of them.
+ *
+ * The action only passes a flag when its input is set. Flags override the
+ * `.schema.yaml` of every chart, so passing a default value here would make the
+ * plugin ignore what the charts have configured.
+ */
+const flagInputs = {
+    '--config': 'config',
+    '--values': 'values',
+    '--output': 'output',
+    '--draft': 'draft',
+    '--indent': 'indent',
+    '--schema-root.id': 'id',
+    '--schema-root.ref': 'ref',
+    '--schema-root.title': 'title',
+    '--schema-root.description': 'description',
+    '--schema-root.additional-properties': 'additionalProperties',
+    '--no-additional-properties': 'noAdditionalProperties',
+    '--no-default-global': 'no-default-global',
+    '--bundle': 'bundle',
+    '--bundle-root': 'bundle-root',
+    '--bundle-without-id': 'bundle-without-id',
+    '--bundle-strip-schema': 'bundle-strip-schema',
+    '--bundle-cache-min': 'bundle-cache-min',
+    '--k8s-schema-version': 'k8s-schema-version',
+    '--k8s-schema-url': 'k8s-schema-url',
+    '--use-helm-docs': 'useHelmDocs',
+    '--markdown-description': 'markdown-description',
+    '--nullable': 'nullable',
+    '--color': 'color',
+    '--quiet': 'quiet',
+    '--verbose': 'verbose'
+};
+function getListInput(name) {
+    return getInput(name)
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+}
+/** Reads the config file that the plugin uses for the given chart directory. */
+async function readConfig(chartDir) {
+    const configPath = getInput('config') || path.join(chartDir, '.schema.yaml');
+    try {
+        const fileContents = await fs$1.readFile(configPath, 'utf8');
+        return parse(fileContents) ?? {};
+    }
+    catch {
+        debug$1(`No ${configPath} found or unable to parse it`);
+        return {};
+    }
+}
+/**
+ * Matches a directory name like Go's `path.Match`, which the plugin uses for
+ * `--exclude`. Node's `path.matchesGlob` differs: it expands braces, ignores
+ * case on macOS and Windows, and does not match a leading dot with `*`.
+ */
+function matchesName(pattern, name) {
+    const source = pattern.replace(/\[(?:\\.|[^\\\]])+\]|\\.|[*?.+^$|(){}[\]]/g, (token) => {
+        if (token === '*')
+            return '.*';
+        if (token === '?')
+            return '.';
+        // Character classes and escaped characters are the same in both syntaxes
+        return token.length > 1 ? token : `\\${token}`;
+    });
+    return new RegExp(`^${source}$`).test(name);
+}
+/**
+ * Finds the chart directories that the plugin's `--recursive` flag selects.
+ *
+ * The plugin does not report which files it wrote, so the action repeats the
+ * search to know which schemas to look for in the git status.
+ */
+async function findCharts(dir) {
+    const markers = getListInput('recursive-markers');
+    const exclude = getListInput('exclude');
+    const hidden = getInput('hidden') === 'true';
+    const entries = await fs$1.readdir(dir, { withFileTypes: true });
+    const names = entries.map((entry) => entry.name);
+    const charts = markers.every((marker) => names.includes(marker)) ? [dir] : [];
+    for (const entry of entries) {
+        const skip = !entry.isDirectory() ||
+            entry.name === '.git' ||
+            (!hidden && entry.name.startsWith('.')) ||
+            exclude.some((pattern) => matchesName(pattern, entry.name));
+        if (!skip) {
+            charts.push(...(await findCharts(path.join(dir, entry.name))));
+        }
+    }
+    return charts;
+}
+/** Returns the absolute path of the schema generated for a chart directory. */
+async function getOutputPath(chartDir) {
+    const output = getInput('output') ||
+        (await readConfig(chartDir)).output ||
+        'values.schema.json';
+    return path.resolve(chartDir, output);
 }
 /**
  * The main function for the action.
@@ -46656,43 +46751,16 @@ async function run() {
             info(`Setting working directory to: ${workingDirectory}`);
             process.chdir(workingDirectory);
         }
-        let configFile = {};
-        try {
-            const fileContents = await fs$1.readFile('.schema.yaml', 'utf8');
-            configFile = parse(fileContents);
-        }
-        catch {
-            info('No .schema.yaml found or unable to parse it');
-        }
-        const values = getTargetValues(configFile);
-        const draft = getInput('draft') || configFile.draft?.toString() || '2020';
-        const output = getInput('output') || configFile.output || 'values.schema.json';
-        const indent = getInput('indent') || configFile.indent?.toString() || '4';
-        const id = getInput('id') || configFile.schemaRoot?.id;
-        const ref = getInput('ref') || configFile.schemaRoot?.ref;
-        const title = getInput('title') || configFile.schemaRoot?.title;
-        const description = getInput('description') || configFile.schemaRoot?.description;
-        const additionalProperties = getInput('additionalProperties') ||
-            configFile.schemaRoot?.additionalProperties?.toString();
-        const noAdditionalProperties = getInput('noAdditionalProperties') ||
-            configFile.noAdditionalProperties?.toString();
         const gitPush = getInput('git-push');
         const gitPushUserName = getInput('git-push-user-name');
         const gitPushUserEmail = getInput('git-push-user-email');
         const gitCommitMessage = getInput('git-commit-message');
         const failOnDiff = getInput('fail-on-diff');
-        const bundle = getInput('bundle') || configFile.bundle?.toString() || 'false';
-        const bundleRoot = getInput('bundle-root') || configFile.bundleRoot || '.';
-        const bundleWithoutID = getInput('bundle-without-id') ||
-            configFile.bundleWithoutID?.toString() ||
-            'false';
-        const k8sSchemaVersion = getInput('k8s-schema-version') ||
-            configFile.k8sSchemaVersion ||
-            'v1.33.1';
-        const k8sSchemaURL = getInput('k8s-schema-url') ||
-            configFile.k8sSchemaURL ||
-            'https://raw.githubusercontent.com/yannh/kubernetes-json-schema/refs/heads/master/{{ .K8sSchemaVersion }}/';
-        const useHelmDocs = getInput('useHelmDocs') || configFile.useHelmDocs?.toString();
+        const recursive = getInput('recursive') === 'true';
+        const directories = getListInput('directories');
+        if (directories.length === 0) {
+            directories.push('.');
+        }
         startGroup(`Downloading JSON schema ${version}`);
         const cachedPath = await installPlugin(version);
         endGroup();
@@ -46702,59 +46770,71 @@ async function run() {
         info(`JSON schema binary '${version}' has been cached at ${cachedPath}`);
         setOutput('plugin-path', cachedPath);
         const args = [];
-        const options = {
-            '--values': values,
-            '--output': output,
-            '--draft': draft,
-            '--indent': indent,
-            '--schema-root.id': id,
-            '--schema-root.ref': ref,
-            '--schema-root.title': title,
-            '--schema-root.description': description,
-            '--schema-root.additional-properties': additionalProperties,
-            '--no-additional-properties': noAdditionalProperties,
-            '--bundle': bundle,
-            '--bundle-root': bundleRoot,
-            '--bundle-without-id': bundleWithoutID,
-            '--k8s-schema-version': k8sSchemaVersion,
-            '--k8s-schema-url': k8sSchemaURL,
-            '--use-helm-docs': useHelmDocs
-        };
-        for (const [key, value] of Object.entries(options)) {
-            if (value !== undefined && value !== null) {
-                args.push(`${key}=${value}`);
+        for (const [flag, input] of Object.entries(flagInputs)) {
+            const value = getInput(input);
+            if (value) {
+                args.push(`${flag}=${value}`);
             }
         }
-        await exec('schema', args);
+        if (recursive) {
+            // An empty value is meaningful here, it selects all nested directories.
+            args.push('--recursive', `--recursive-markers=${getInput('recursive-markers')}`);
+            if (getInput('hidden') === 'true') {
+                args.push('--hidden');
+            }
+            const exclude = getInput('exclude');
+            if (exclude) {
+                args.push(`--exclude=${exclude}`);
+            }
+        }
+        else if (directories.length === 1 &&
+            !getInput('k8s-schema-version') &&
+            !(await readConfig(directories[0])).k8sSchemaVersion) {
+            // The plugin has no default version. With multiple charts this is left
+            // out, because it would override the version in each chart's config.
+            args.push(`--k8s-schema-version=${defaultK8sSchemaVersion}`);
+        }
+        await exec('schema', [...args, ...directories]);
+        const charts = recursive
+            ? (await Promise.all(directories.map(findCharts))).flat()
+            : directories;
+        const outputs = new Set(await Promise.all(charts.map(getOutputPath)));
+        // Git reports paths relative to the repository root, but resolves the paths
+        // it is given relative to the current directory.
         const git = simpleGit();
+        const prefix = await git.revparse(['--show-prefix']);
         const statusSummary = await git.status();
-        const outputStatus = statusSummary.files.find((file) => file.path.endsWith(output));
-        if (outputStatus) {
+        const changed = statusSummary.files
+            .map((file) => path.posix.relative(prefix, file.path))
+            .filter((file) => outputs.has(path.resolve(file)));
+        if (changed.length > 0) {
+            const names = changed.map((file) => `'${file}'`).join(', ');
+            const have = changed.length > 1 ? 'have' : 'has';
             switch (true) {
                 case failOnDiff === 'true':
                     try {
-                        const diff = await git.diff(['--', output]);
-                        info(`Diff for '${output}':\n${diff}`);
+                        const diff = await git.diff(['--', ...changed]);
+                        info(`Diff for ${names}:\n${diff}`);
                     }
                     catch {
-                        info(`Unable to get diff for '${output}'`);
+                        info(`Unable to get diff for ${names}`);
                     }
-                    setFailed(`'${output}' has changed`);
+                    setFailed(`${names} ${have} changed`);
                     break;
                 case gitPush === 'true':
                     await git.addConfig('user.name', gitPushUserName);
                     await git.addConfig('user.email', gitPushUserEmail);
-                    await git.add([output]);
+                    await git.add(changed);
                     await git.commit(gitCommitMessage);
                     await git.push();
-                    info(`Pushed '${output}' to the branch.`);
+                    info(`Pushed ${names} to the branch.`);
                     break;
                 default:
-                    info(`'${output}' has changed, but no action was requested.`);
+                    info(`${names} ${have} changed, but no action was requested.`);
             }
         }
         else {
-            info(`'${output}' is up to date.`);
+            info('All generated schemas are up to date.');
         }
     }
     catch (error) {
