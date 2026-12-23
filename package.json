@@ -40,6 +40,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@actions/cache": "^6.3.0",
     "@actions/core": "^3.0.1",
     "@actions/exec": "^3.0.0",
     "@actions/tool-cache": "^4.0.0",
@@ -53,6 +54,7 @@
     "@github/local-action": "^7.0.1",
     "@jest/globals": "^30.5.2",
     "@rollup/plugin-commonjs": "^29.1.2",
+    "@rollup/plugin-json": "^6.2.0",
     "@rollup/plugin-node-resolve": "^16.1.0",
     "@rollup/plugin-typescript": "^12.4.0",
     "@types/jest": "^30.0.0",

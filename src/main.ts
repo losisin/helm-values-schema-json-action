@@ -1,5 +1,7 @@
 import * as path from 'path'
 import { installPlugin } from './install.js'
+import { restoreDownloads, saveDownloads } from './cache.js'
+import { isFeatureAvailable } from '@actions/cache'
 import * as core from '@actions/core'
 import * as exec from '@actions/exec'
 import { simpleGit } from 'simple-git'
@@ -194,7 +196,14 @@ export async function run(): Promise<void> {
       args.push(`--k8s-schema-version=${defaultK8sSchemaVersion}`)
     }
 
+    const useCache = core.getInput('cache') !== 'false' && isFeatureAvailable()
+    const restoredKey = useCache ? await restoreDownloads(version) : undefined
+
     await exec.exec('schema', [...args, ...directories])
+
+    if (useCache) {
+      await saveDownloads(version, restoredKey)
+    }
 
     const charts = recursive
       ? (await Promise.all(directories.map(findCharts))).flat()

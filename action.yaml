@@ -141,6 +141,12 @@ inputs:
     description:
       Minimum cache duration for downloaded schemas, such as `24h` or `30m`
     required: false
+  cache:
+    description:
+      Keep the schemas that the plugin downloads when bundling in the GitHub
+      Actions cache, and reuse them in later workflow runs
+    required: false
+    default: true
   k8s-schema-version:
     description:
       'Version used in the `k8s-schema-url` template for `$ref: $k8s/...` alias'
