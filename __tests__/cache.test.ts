@@ -74,9 +74,9 @@ describe('restoreDownloads', () => {
       return 'restored'
     })
 
-    const key = await restoreDownloads('v3.0.0')
+    const key = await restoreDownloads('v3.0.1')
 
-    const prefix = 'helm-values-schema-json-v3.0.0-Linux-'
+    const prefix = 'helm-values-schema-json-v3.0.1-Linux-'
     expect(actionsCache.restoreCache).toHaveBeenCalledWith([cacheDir], prefix, [
       prefix
     ])
@@ -86,20 +86,20 @@ describe('restoreDownloads', () => {
   it('should return undefined when nothing is cached', async () => {
     actionsCache.restoreCache.mockResolvedValue(undefined)
 
-    await expect(restoreDownloads('v3.0.0')).resolves.toBeUndefined()
+    await expect(restoreDownloads('v3.0.1')).resolves.toBeUndefined()
   })
 
   it('should keep the schemas that are already on disk', async () => {
     writeSchema('a.json.cbor', 'a', '2026-01-02T03:04:05Z')
 
-    await expect(restoreDownloads('v3.0.0')).resolves.toBeDefined()
+    await expect(restoreDownloads('v3.0.1')).resolves.toBeDefined()
     expect(actionsCache.restoreCache).not.toHaveBeenCalled()
   })
 
   it('should only warn when restoring fails', async () => {
     actionsCache.restoreCache.mockRejectedValue(new Error('no network'))
 
-    await expect(restoreDownloads('v3.0.0')).resolves.toBeUndefined()
+    await expect(restoreDownloads('v3.0.1')).resolves.toBeUndefined()
     expect(core.warning).toHaveBeenCalledWith(
       'Unable to restore downloaded schemas: Error: no network'
     )
@@ -109,9 +109,9 @@ describe('restoreDownloads', () => {
 describe('saveDownloads', () => {
   async function isSavedAfter(change: () => void): Promise<boolean> {
     writeSchema('a.json.cbor', 'a', '2026-01-02T03:00:00Z')
-    const key = await restoreDownloads('v3.0.0')
+    const key = await restoreDownloads('v3.0.1')
     change()
-    await saveDownloads('v3.0.0', key)
+    await saveDownloads('v3.0.1', key)
     return actionsCache.saveCache.mock.calls.length > 0
   }
 
@@ -124,7 +124,7 @@ describe('saveDownloads', () => {
     expect(actionsCache.saveCache).toHaveBeenCalledWith(
       [cacheDir],
       expect.stringMatching(
-        /^helm-values-schema-json-v3\.0\.0-Linux-2026-01-02/
+        /^helm-values-schema-json-v3\.0\.1-Linux-2026-01-02/
       )
     )
   })
@@ -151,7 +151,7 @@ describe('saveDownloads', () => {
   })
 
   it('should not save when nothing was downloaded', async () => {
-    await saveDownloads('v3.0.0', undefined)
+    await saveDownloads('v3.0.1', undefined)
 
     expect(actionsCache.saveCache).not.toHaveBeenCalled()
   })
@@ -160,7 +160,7 @@ describe('saveDownloads', () => {
     writeSchema('a.json.cbor', 'a', '2026-01-02T03:04:05Z')
     actionsCache.saveCache.mockRejectedValue(new Error('no network'))
 
-    await saveDownloads('v3.0.0', undefined)
+    await saveDownloads('v3.0.1', undefined)
 
     expect(core.warning).toHaveBeenCalledWith(
       'Unable to save downloaded schemas: Error: no network'

@@ -34382,7 +34382,7 @@ function _getGlobal(key, defaultValue) {
 
 const pluginName = 'schema';
 const pluginRepository = 'helm-values-schema-json';
-const version$3 = 'v3.0.0';
+const version$3 = 'v3.0.1';
 function getPlugin(pluginVersion) {
     const osArch = os$1.arch();
     const osType = os$1.type();
@@ -97317,7 +97317,7 @@ function parse(src, reviver, options) {
     return doc.toJS(Object.assign({ reviver: _reviver }, options));
 }
 
-const version = 'v3.0.0';
+const version = 'v3.0.1';
 const defaultK8sSchemaVersion = 'v1.33.1';
 /**
  * Plugin flags and the action input that sets each of them.
