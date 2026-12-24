@@ -231,7 +231,7 @@ describe('run function', () => {
 
     await run()
 
-    expect(installMod.installPlugin).toHaveBeenCalledWith('v3.0.0')
+    expect(installMod.installPlugin).toHaveBeenCalledWith('v3.0.1')
     expect(core.getInput).toHaveBeenCalledWith('values')
     expect(core.getInput).toHaveBeenCalledWith('draft')
     expect(core.getInput).toHaveBeenCalledWith('output')
@@ -652,8 +652,8 @@ describe('run function', () => {
     await run()
 
     expect(calls).toEqual(['restore', 'exec', 'save'])
-    expect(cacheMod.restoreDownloads).toHaveBeenCalledWith('v3.0.0')
-    expect(cacheMod.saveDownloads).toHaveBeenCalledWith('v3.0.0', 'key')
+    expect(cacheMod.restoreDownloads).toHaveBeenCalledWith('v3.0.1')
+    expect(cacheMod.saveDownloads).toHaveBeenCalledWith('v3.0.1', 'key')
   })
 
   it.each([

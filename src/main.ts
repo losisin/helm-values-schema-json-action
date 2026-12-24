@@ -8,7 +8,7 @@ import { simpleGit } from 'simple-git'
 import { parse } from 'yaml'
 import * as fs from 'fs/promises'
 
-const version = 'v3.0.0'
+const version = 'v3.0.1'
 const defaultK8sSchemaVersion = 'v1.33.1'
 
 /** The `.schema.yaml` fields that the action itself needs to know about. */
